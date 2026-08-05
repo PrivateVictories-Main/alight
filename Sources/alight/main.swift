@@ -182,6 +182,7 @@ final class Daemon {
         Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
             self?.writeState()
             self?.hoverFrame = nil   // window frames drift; re-derive cheaply
+            self?.rotateLogIfNeeded()
         }
         writeState()
         log("daemon started (pid \(ProcessInfo.processInfo.processIdentifier), axTrusted=\(AXIsProcessTrusted()))")
@@ -385,7 +386,8 @@ final class Daemon {
     func reloadConfigIfChanged() {
         guard let attrs = try? FileManager.default.attributesOfItem(atPath: configURL.path),
               let mtime = attrs[.modificationDate] as? Date else { return }
-        if configMtime == nil { configMtime = mtime; return }
+        // First tick must diff-check too: a config write between our init
+        // load and this baseline would otherwise be silently absorbed.
         if mtime != configMtime {
             configMtime = mtime
             let fresh = Config.load(from: configURL)
@@ -394,6 +396,23 @@ final class Daemon {
                 log("config reloaded: enabled=\(config.enabled) delayMs=\(Int(config.delayMs))")
                 writeState()
             }
+        }
+    }
+
+    /// Cap the 24/7 log at 5MB by truncating IN PLACE to the last ~1MB.
+    /// In place (not atomic-replace) so launchd's stdout/stderr descriptor
+    /// keeps pointing at the live inode.
+    func rotateLogIfNeeded() {
+        guard let attrs = try? FileManager.default.attributesOfItem(atPath: logURL.path),
+              let size = (attrs[.size] as? NSNumber)?.intValue, size > 5_000_000,
+              let data = try? Data(contentsOf: logURL) else { return }
+        var tail = data.suffix(1_000_000)
+        if let nl = tail.firstIndex(of: 0x0A) { tail = tail[tail.index(after: nl)...] }
+        if let h = try? FileHandle(forWritingTo: logURL) {
+            try? h.truncate(atOffset: 0)
+            h.write(Data(tail))
+            try? h.close()
+            log("log rotated (was \(size / 1_000_000)MB, kept last ~1MB)")
         }
     }
 
