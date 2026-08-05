@@ -564,6 +564,9 @@ case "uninstall":
 case "log":
     cmdLog(args.count > 1 ? Int(args[1]) ?? 20 : 20)
 
+case "version", "--version", "-v":
+    print("alight 0.1.0")
+
 case "ax-prompt":
     let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
     print("axTrusted: \(AXIsProcessTrustedWithOptions(opts))")

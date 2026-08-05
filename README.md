@@ -33,12 +33,11 @@ One command:
 curl -fsSL https://raw.githubusercontent.com/PrivateVictories-Main/alight/main/install.sh | bash
 ```
 
-Then one manual step, because macOS requires it for anything that manages
-windows: **System Settings → Privacy & Security → Accessibility → enable
-`alight`**. The daemon arms itself automatically the moment it's granted —
-no restart needed.
-
-(Requires the Xcode Command Line Tools: `xcode-select --install`.)
+The installer grabs a prebuilt universal binary — no Xcode, no compiling,
+done in seconds. Then one manual step, because macOS requires it for
+anything that manages windows: **System Settings → Privacy & Security →
+Accessibility → enable `alight`**. The daemon arms itself automatically the
+moment it's granted — no restart needed.
 
 From a clone:
 
