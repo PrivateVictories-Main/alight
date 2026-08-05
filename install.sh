@@ -3,8 +3,8 @@
 #
 #   curl -fsSL https://raw.githubusercontent.com/PrivateVictories-Main/alight/main/install.sh | bash
 #
-# Grabs the prebuilt universal binary from the latest release (no Xcode
-# needed); falls back to building from source if none is available.
+# Apple Silicon only. Grabs the prebuilt arm64 binary from the latest
+# release (no Xcode needed); falls back to building from source.
 set -euo pipefail
 
 REPO="PrivateVictories-Main/alight"
@@ -47,6 +47,7 @@ printf "\n  %s◆ alight%s %s— focus follows your pointer, invisibly%s\n\n" \
     "$BOLD" "$RESET" "$DIM" "$RESET"
 
 [ "$(uname -s)" = "Darwin" ] || die "alight is macOS-only"
+[ "$(uname -m)" = "arm64" ]  || die "alight is built exclusively for Apple Silicon"
 
 workdir="$(mktemp -d /tmp/alight-install.XXXXXX)"
 trap 'rm -rf "$workdir"' EXIT
@@ -62,7 +63,7 @@ asset_url="$(curl -fsSL "https://api.github.com/repos/$REPO/releases/latest" 2>/
 if [ -n "$asset_url" ]; then
     spin "downloading alight" curl -fsSL -o "$bin" "$asset_url"
     chmod +x "$bin"
-    ok "downloaded alight ${DIM}(prebuilt universal binary)${RESET}"
+    ok "downloaded alight ${DIM}(prebuilt for Apple Silicon)${RESET}"
 else
     command -v swift >/dev/null 2>&1 || die \
 "no prebuilt release reachable and no Swift toolchain to build with.\n  Install the Xcode Command Line Tools first:  ${BOLD}xcode-select --install${RESET}"

@@ -7,11 +7,15 @@ no click needed. alight is not an app: no icon, no window, no menu bar item,
 no notifications. Just a tiny daemon that starts at login and runs silently,
 24/7, at zero cost.
 
+Built exclusively for **Apple Silicon**.
+
 ## Why alight over AutoRaise / others
 
 - **Zero polling.** Everything is event-driven off a listen-only event tap.
   An idle mouse costs literally 0% CPU — no 20–50ms wake-ups, ever. Moving
-  the pointer inside the focused window is a single rectangle check.
+  the pointer inside the focused window is a single rectangle check, and
+  raise decisions run frame-aligned (16ms) at the highest user-interactive
+  scheduling tier.
 - **Never fights your typing.** A keystroke in the last second blocks all
   focus changes. Your focus will not jump mid-sentence because the pointer
   happened to be resting somewhere else.
@@ -23,7 +27,8 @@ no notifications. Just a tiny daemon that starts at login and runs silently,
   Dock and the desktop are ignored. Hovering a menu never dismisses it.
   Drags never change focus.
 - **Not an app.** No Dock icon, no login-item app, no Electron, no updater
-  nagging you. One ~1MB native Swift binary plus a LaunchAgent.
+  nagging you. One ~1MB native arm64 Swift binary plus a LaunchAgent —
+  built for Apple Silicon only, no legacy Intel baggage.
 
 ## Install
 
@@ -33,11 +38,13 @@ One command:
 curl -fsSL https://raw.githubusercontent.com/PrivateVictories-Main/alight/main/install.sh | bash
 ```
 
-The installer grabs a prebuilt universal binary — no Xcode, no compiling,
-done in seconds. Then one manual step, because macOS requires it for
-anything that manages windows: **System Settings → Privacy & Security →
+The installer grabs a prebuilt Apple Silicon binary — no Xcode, no
+compiling, done in seconds. Then one manual step, because macOS requires it
+for anything that manages windows: **System Settings → Privacy & Security →
 Accessibility → enable `alight`**. The daemon arms itself automatically the
 moment it's granted — no restart needed.
+
+Requires macOS 13+ on Apple Silicon (M1 or later).
 
 From a clone:
 

@@ -129,6 +129,9 @@ final class Daemon {
     var axReady: Bool { AXIsProcessTrusted() && tap != nil }
 
     func start() {
+        // Focus changes are user-interactive work: keep the raise path on
+        // the highest scheduling tier so it never queues behind housekeeping.
+        Thread.current.qualityOfService = .userInteractive
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil, queue: .main
@@ -233,15 +236,16 @@ final class Daemon {
     }
 
     /// Every mouseMoved lands here. The hot path is a single rect-contains;
-    /// hit-tests are throttled to >=25ms with a trailing edge so the final
-    /// resting position is always evaluated. Idle mouse = zero work.
+    /// hit-tests are throttled to one display frame (16ms) with a trailing
+    /// edge so the final resting position is always evaluated. Idle mouse =
+    /// zero work.
     func handleMouseMoved(_ p: CGPoint, at t: TimeInterval) {
         guard config.enabled, axReady, !buttonDown else { return }
         if let hf = hoverFrame, hf.contains(p) { return }
         pendingHitTest?.cancel()
         let item = DispatchWorkItem { [weak self] in self?.evaluateHover(at: p) }
         pendingHitTest = item
-        let wait = max(0, 0.025 - (t - lastHitTest))
+        let wait = max(0, 0.016 - (t - lastHitTest))
         DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: item)
     }
 
@@ -388,21 +392,39 @@ func cmdStatus() {
     let fresh = state.map { Date().timeIntervalSince1970 - $0.updatedAt < 15 } ?? false
     let installed = FileManager.default.fileExists(atPath: plistURL.path)
 
-    print("alight -- focus follows your pointer, invisibly")
-    print(String(repeating: "-", count: 48))
-    print("daemon:   \(fresh ? "RUNNING (pid \(state!.pid))" : (installed ? "NOT RESPONDING (installed)" : "not installed"))")
-    if let s = state {
+    let tty = isatty(1) == 1
+    let B = tty ? "\u{1B}[1m" : ""     // bold
+    let D = tty ? "\u{1B}[2m" : ""     // dim
+    let G = tty ? "\u{1B}[32m" : ""    // green
+    let R = tty ? "\u{1B}[31m" : ""    // red
+    let X = tty ? "\u{1B}[0m" : ""     // reset
+    func dot(_ good: Bool) -> String { "\(good ? G : R)●\(X)" }
+
+    print("")
+    print("  \(B)alight\(X) \(D)— focus follows your pointer, invisibly\(X)")
+    print("")
+    if let s = state, fresh {
         let perm = s.axTrusted && s.tapAlive
-        print("permission: \(perm ? "granted" : "MISSING -- System Settings > Privacy & Security > Accessibility > enable alight")")
         let mode = cfg.delay > 0 ? "settle \(Int(cfg.delay))ms" : "instant"
-        print("hover:    \(s.enabled ? "ON (\(mode))" : "off")\(s.enabled && !perm ? " (idle until permission granted)" : "")")
-        print("session:  \(s.raiseCount) raises, last: \(s.lastRaise)")
+        print("  \(dot(true)) daemon      running \(D)(pid \(s.pid))\(X)")
+        if perm {
+            print("  \(dot(true)) permission  granted")
+        } else {
+            print("  \(dot(false)) permission  \(R)missing\(X)")
+            print("    \(D)System Settings → Privacy & Security → Accessibility → enable alight\(X)")
+        }
+        print("  \(dot(s.enabled && perm)) hover       \(s.enabled ? "on \(D)· \(mode)\(X)" : "off")")
+        print("    \(D)session     \(s.raiseCount) raises · last: \(s.lastRaise)\(X)")
+    } else if installed {
+        print("  \(dot(false)) daemon      \(R)not responding\(X) \(D)(installed — check: alight log)\(X)")
     } else {
-        print("hover:    \(cfg.enabled ? "ON" : "off") (config)")
+        print("  \(dot(false)) daemon      not installed \(D)— run: alight install\(X)")
+        print("  \(dot(cfg.enabled)) hover       \(cfg.enabled ? "on" : "off") \(D)(config)\(X)")
     }
     if !cfg.ignoreApps.isEmpty {
-        print("ignoring: \(cfg.ignoreApps.joined(separator: ", "))")
+        print("    \(D)ignoring    \(cfg.ignoreApps.joined(separator: ", "))\(X)")
     }
+    print("")
 }
 
 func cmdInstall() {
@@ -565,7 +587,7 @@ case "log":
     cmdLog(args.count > 1 ? Int(args[1]) ?? 20 : 20)
 
 case "version", "--version", "-v":
-    print("alight 0.1.0")
+    print("alight 0.2.0")
 
 case "ax-prompt":
     let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
