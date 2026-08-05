@@ -120,7 +120,14 @@ final class Daemon {
     var raiseCount = 0
     var lastRaise = "(none yet)"
     /// Pid of our own in-flight raise so the activation observer knows it.
+    /// Armed BEFORE the AX calls (Electron apps self-activate off the raise
+    /// alone); expires after 1s so a raise that never lands can't mask a
+    /// later real activation.
     var hoverRaisePid: pid_t?
+    var hoverRaiseAt: TimeInterval = 0
+    /// Space navigation auto-activates the target Space's front app; that
+    /// activation must not suppress the window under the pointer.
+    var lastSpaceChange: TimeInterval = 0
     var pendingHitTest: DispatchWorkItem?
     var pendingRaise: DispatchWorkItem?
     var pendingRaiseTarget: CGWindowID?
@@ -139,6 +146,19 @@ final class Daemon {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey]
                     as? NSRunningApplication else { return }
             self?.handleActivation(app)
+        }
+        // Switching Spaces (swipe / Ctrl+arrow / Mission Control) makes macOS
+        // auto-activate that Space's front app. Without this, that activation
+        // suppresses the window under the pointer on every arrival, so
+        // hover-raise feels dead right after switching Spaces.
+        NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.activeSpaceDidChangeNotification,
+            object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.lastSpaceChange = Date().timeIntervalSince1970
+            self.hoverFrame = nil        // cached frame belongs to the old Space
+            self.cancelPendingRaise()
         }
         tryStartTap()
         if !AXIsProcessTrusted() && !promptedForAX {
@@ -312,10 +332,14 @@ final class Daemon {
     func executeRaise(_ w: AXUIElement) {
         guard let pid = axPid(w),
               let app = NSRunningApplication(processIdentifier: pid) else { return }
+        // Arm BEFORE any AX call: Electron apps self-activate off the raise
+        // or main-window change alone. If that activation arrives unarmed,
+        // the observer suppresses the very window being hover-raised.
+        hoverRaisePid = pid
+        hoverRaiseAt = Date().timeIntervalSince1970
         AXUIElementPerformAction(w, kAXRaiseAction as CFString)
         AXUIElementSetAttributeValue(w, kAXMainAttribute as CFString, kCFBooleanTrue)
         if NSWorkspace.shared.frontmostApplication?.processIdentifier != pid {
-            hoverRaisePid = pid   // our raise: the observer must not re-arm suppression
             bringToFront(app)
         }
         raiseCount += 1
@@ -333,12 +357,18 @@ final class Daemon {
     /// Any activation we did not cause boundary-arms the window under the
     /// pointer: it stays inert until the pointer leaves it.
     func handleActivation(_ app: NSRunningApplication) {
+        let now = Date().timeIntervalSince1970
+        if now - hoverRaiseAt >= 1.0 { hoverRaisePid = nil }   // stale arm
         if app.processIdentifier == hoverRaisePid {
             hoverRaisePid = nil
             return
         }
         cancelPendingRaise()
         hoverFrame = nil
+        // A Space arrival's auto-activation is the user's navigation, not an
+        // app grabbing focus -- suppressing here would make hover-raise feel
+        // dead after every Space switch.
+        if now - lastSpaceChange < 2.0 { return }
         if config.enabled, axReady, let loc = CGEvent(source: nil)?.location {
             let (_, wid, _) = axWindowAtPosition(loc)
             suppressedWindowID = wid
