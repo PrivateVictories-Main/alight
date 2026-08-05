@@ -139,6 +139,11 @@ final class Daemon {
         // Focus changes are user-interactive work: keep the raise path on
         // the highest scheduling tier so it never queues behind housekeeping.
         Thread.current.qualityOfService = .userInteractive
+        // A bare CLI process never receives activeSpaceDidChange -- that
+        // notification needs a window-server connection. Prohibited policy
+        // keeps the connection invisible: no Dock icon, no Cmd+Tab entry.
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didActivateApplicationNotification,
             object: nil, queue: .main
