@@ -104,7 +104,7 @@ func bringToFront(_ app: NSRunningApplication) {
 
 final class Daemon {
     var config = Config.load(from: configURL)
-    var typing = TypingTracker()
+    var input = InputTracker()
     var tap: CFMachPort?
     var configMtime: Date?
     var promptedForAX = false
@@ -226,12 +226,14 @@ final class Daemon {
             handleMouseMoved(event.location, at: t)
         case .leftMouseDown:
             buttonDown = true
+            input.click(at: t)
             cancelPendingRaise()
         case .leftMouseUp:
             buttonDown = false
             hoverFrame = nil   // a drag may have moved the window under us
         case .keyDown:
-            typing.keyDown(at: t)
+            input.keyDown(code: event.getIntegerValueField(.keyboardEventKeycode),
+                          cmd: event.flags.contains(.maskCommand), at: t)
             cancelPendingRaise()   // typing kills any settle-raise in flight
         default:
             break
@@ -300,7 +302,7 @@ final class Daemon {
             isStandardWindow: standard,
             isIgnoredApp: ignored,
             buttonDown: buttonDown,
-            typingRecently: typing.typingRecently(at: lastHitTest)
+            typingRecently: input.typingRecently(at: lastHitTest)
         )
 
         // A pending settle-raise only survives while the pointer stays on
@@ -360,25 +362,28 @@ final class Daemon {
         pendingRaiseTarget = nil
     }
 
-    /// Any activation we did not cause boundary-arms the window under the
-    /// pointer: it stays inert until the pointer leaves it.
+    /// A focus change the user made BY HAND boundary-arms the window under
+    /// the pointer: it stays inert until the pointer leaves it, so switching
+    /// by keyboard and then twitching the mouse never snaps focus back. An
+    /// app that grabs focus on its own gets no such veto -- otherwise two
+    /// self-activating apps make each other unreachable by hover.
     func handleActivation(_ app: NSRunningApplication) {
         let now = Date().timeIntervalSince1970
         if now - hoverRaiseAt >= 1.0 { hoverRaisePid = nil }   // stale arm
-        if app.processIdentifier == hoverRaisePid {
+        let selfInduced = app.processIdentifier == hoverRaisePid
+        if selfInduced {
             hoverRaisePid = nil
             return
         }
         cancelPendingRaise()
         hoverFrame = nil
-        // A Space arrival's auto-activation is the user's navigation, not an
-        // app grabbing focus -- suppressing here would make hover-raise feel
-        // dead after every Space switch.
-        if now - lastSpaceChange < 2.0 { return }
-        if config.enabled, axReady, let loc = CGEvent(source: nil)?.location {
-            let (_, wid, _) = axWindowAtPosition(loc)
-            suppressedWindowID = wid
-        }
+        guard config.enabled, axReady,
+              shouldArmHoverSuppression(selfInduced: selfInduced,
+                                        switchedByHand: input.switchedByHand(at: now),
+                                        spaceArrival: now - lastSpaceChange < 2.0),
+              let loc = CGEvent(source: nil)?.location
+        else { return }
+        suppressedWindowID = axWindowAtPosition(loc).1
     }
 
     // MARK: config + state

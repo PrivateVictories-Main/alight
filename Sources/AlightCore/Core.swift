@@ -5,19 +5,55 @@
 import Foundation
 import CoreGraphics
 
-// MARK: - Typing tracker
+// MARK: - Input tracker
 
-/// Hover-raise must never yank focus out from under active typing.
-public struct TypingTracker {
+/// The physical input that hover-raise has to reason about: typing (never
+/// yank focus out from under it) and deliberate hand switches -- a click,
+/// Cmd+Tab, or a Spotlight launch -- which are the only things allowed to
+/// arm boundary-cross suppression.
+public struct InputTracker {
     public private(set) var lastKey: TimeInterval = 0
+    public private(set) var lastClick: TimeInterval = 0
+    public private(set) var lastCmdTab: TimeInterval = 0
+    public private(set) var lastCmdSpace: TimeInterval = 0
 
     public init() {}
 
-    public mutating func keyDown(at t: TimeInterval) { lastKey = t }
+    public mutating func click(at t: TimeInterval) { lastClick = t }
+
+    public mutating func keyDown(code: Int64, cmd: Bool, at t: TimeInterval) {
+        lastKey = t
+        if cmd && code == 48 { lastCmdTab = t }            // Cmd+Tab switcher
+        if cmd && code == 49 { lastCmdSpace = t }          // Cmd+Space Spotlight
+    }
 
     public func typingRecently(at t: TimeInterval, guardWindow: TimeInterval = 1.0) -> Bool {
         return t - lastKey < guardWindow
     }
+
+    /// Did the user just switch apps with their hands?
+    public func switchedByHand(at t: TimeInterval) -> Bool {
+        return t - lastClick < 1.0
+            || t - lastCmdTab < 1.5
+            || t - lastCmdSpace < 6.0
+    }
+}
+
+/// Whether a focus change should arm boundary-cross suppression on the window
+/// under the pointer (making it inert until the pointer leaves it).
+///
+/// ONLY a physical switch may arm it. Its whole purpose is "you switched by
+/// keyboard or click, so a mouse twitch must not snap focus back" -- and an
+/// app self-activating in the background is neither. Arming on those makes
+/// every unsolicited activation a curse on whatever window the pointer
+/// happens to rest on, which reads as a hover dead zone between two apps
+/// that both grab focus on their own.
+public func shouldArmHoverSuppression(
+    selfInduced: Bool, switchedByHand: Bool, spaceArrival: Bool
+) -> Bool {
+    if selfInduced { return false }    // our own raise landing
+    if spaceArrival { return false }   // the Space's front app auto-activating
+    return switchedByHand
 }
 
 // MARK: - Hover-raise decision

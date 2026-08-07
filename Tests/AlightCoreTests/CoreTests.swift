@@ -61,12 +61,64 @@ final class HoverRaiseTests: XCTestCase {
     }
 }
 
-final class TypingTrackerTests: XCTestCase {
+final class InputTrackerTests: XCTestCase {
     func testTypingRecency() {
-        var tt = TypingTracker()
-        tt.keyDown(at: 100)
-        XCTAssertTrue(tt.typingRecently(at: 100.9))
-        XCTAssertFalse(tt.typingRecently(at: 101.1))
+        var it = InputTracker()
+        it.keyDown(code: 4, cmd: false, at: 100)          // plain 'h'
+        XCTAssertTrue(it.typingRecently(at: 100.9))
+        XCTAssertFalse(it.typingRecently(at: 101.1))
+    }
+
+    func testClickIsAHandSwitch() {
+        var it = InputTracker()
+        it.click(at: 100)
+        XCTAssertTrue(it.switchedByHand(at: 100.9))
+        XCTAssertFalse(it.switchedByHand(at: 101.1))
+    }
+
+    func testCmdTabIsAHandSwitch() {
+        var it = InputTracker()
+        it.keyDown(code: 48, cmd: true, at: 100)          // Cmd+Tab
+        XCTAssertTrue(it.switchedByHand(at: 101.0))
+        XCTAssertFalse(it.switchedByHand(at: 102.0))
+    }
+
+    func testSpotlightIsAHandSwitch() {
+        var it = InputTracker()
+        it.keyDown(code: 49, cmd: true, at: 100)          // Cmd+Space
+        XCTAssertTrue(it.switchedByHand(at: 105.0))
+        XCTAssertFalse(it.switchedByHand(at: 107.0))
+    }
+
+    func testPlainTypingIsNotAHandSwitch() {
+        var it = InputTracker()
+        it.keyDown(code: 4, cmd: false, at: 100)
+        XCTAssertFalse(it.switchedByHand(at: 100.1))
+    }
+}
+
+final class SuppressionArmingTests: XCTestCase {
+    func testBackgroundSelfActivationNeverSuppressesThePointerWindow() {
+        // An app that grabs focus on its own -- a chat app finishing a
+        // response, a notification -- must not make the window you are
+        // pointing at unreachable until you move off it and back.
+        XCTAssertFalse(shouldArmHoverSuppression(
+            selfInduced: false, switchedByHand: false, spaceArrival: false))
+    }
+
+    func testPhysicalSwitchStillArmsIt() {
+        XCTAssertTrue(shouldArmHoverSuppression(
+            selfInduced: false, switchedByHand: true, spaceArrival: false))
+    }
+
+    func testOurOwnRaiseNeverArmsIt() {
+        XCTAssertFalse(shouldArmHoverSuppression(
+            selfInduced: true, switchedByHand: true, spaceArrival: false))
+    }
+
+    func testSpaceArrivalNeverArmsIt() {
+        XCTAssertFalse(shouldArmHoverSuppression(
+            selfInduced: false, switchedByHand: true, spaceArrival: true))
     }
 }
 
