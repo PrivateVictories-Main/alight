@@ -646,7 +646,7 @@ case "log":
     cmdLog(args.count > 1 ? Int(args[1]) ?? 20 : 20)
 
 case "version", "--version", "-v":
-    print("alight 0.2.1")
+    print("alight 0.2.2")
 
 case "ax-prompt":
     let opts = [kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary
