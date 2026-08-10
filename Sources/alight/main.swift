@@ -285,9 +285,15 @@ final class Daemon {
         if let s = suppressedWindowID, hoverID != s { suppressedWindowID = nil }
 
         var focusedID: CGWindowID?
+        var focusedIsTransient = false
+        var sameAppAsFocused = false
         if let front = NSWorkspace.shared.frontmostApplication,
            let fw = axFocusedWindow(ofPid: front.processIdentifier) {
             focusedID = axWindowID(fw)
+            focusedIsTransient = !axIsStandardWindow(fw)
+            if let w = winEl, let hoverPid = axPid(w) {
+                sameAppAsFocused = hoverPid == front.processIdentifier
+            }
         }
         var ignored = false
         if !config.ignoreApps.isEmpty, let w = winEl, let pid = axPid(w),
@@ -302,7 +308,9 @@ final class Daemon {
             isStandardWindow: standard,
             isIgnoredApp: ignored,
             buttonDown: buttonDown,
-            typingRecently: input.typingRecently(at: lastHitTest)
+            typingRecently: input.typingRecently(at: lastHitTest),
+            focusedIsTransient: focusedIsTransient,
+            sameAppAsFocused: sameAppAsFocused
         )
 
         // A pending settle-raise only survives while the pointer stays on

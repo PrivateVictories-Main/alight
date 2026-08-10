@@ -5,10 +5,12 @@ final class HoverRaiseTests: XCTestCase {
     /// Baseline: pointer over an unfocused standard window, nothing special.
     func d(enabled: Bool = true, hover: CGWindowID? = 7, focused: CGWindowID? = 1,
            suppressed: CGWindowID? = nil, standard: Bool = true, ignored: Bool = false,
-           button: Bool = false, typing: Bool = false) -> HoverDecision {
+           button: Bool = false, typing: Bool = false,
+           focusedTransient: Bool = false, sameApp: Bool = false) -> HoverDecision {
         decideHoverRaise(enabled: enabled, hoverWindowID: hover, focusedWindowID: focused,
                          suppressedWindowID: suppressed, isStandardWindow: standard,
-                         isIgnoredApp: ignored, buttonDown: button, typingRecently: typing)
+                         isIgnoredApp: ignored, buttonDown: button, typingRecently: typing,
+                         focusedIsTransient: focusedTransient, sameAppAsFocused: sameApp)
     }
 
     func testHoverOverUnfocusedWindowRaises() {
@@ -58,6 +60,33 @@ final class HoverRaiseTests: XCTestCase {
 
     func testNoFocusedWindowStillRaises() {
         XCTAssertEqual(d(focused: nil), .raise)
+    }
+
+    // Browser extensions-bubble scenario: the bubble (transient subrole)
+    // holds the app's focus; the pointer crosses the main window on its way
+    // down into the bubble. Raising the main window steals key and the app
+    // dismisses the bubble.
+    func testHoveringTheParentWhileItsPopupHasFocusHandsOff() {
+        XCTAssertEqual(d(hover: 332, focused: 51272,
+                         focusedTransient: true, sameApp: true), .popupOpen)
+    }
+
+    func testAnotherAppStillRaisesWhileSomePopupHasFocus() {
+        // FFM across apps is untouched: moving to a different app while a
+        // popup is open is leaving the popup, same as clicking away.
+        XCTAssertEqual(d(hover: 9, focused: 51272,
+                         focusedTransient: true, sameApp: false), .raise)
+    }
+
+    func testStandardFocusInTheSameAppStillRaises() {
+        // Two normal windows of one app: hovering the unfocused one raises it.
+        XCTAssertEqual(d(hover: 7, focused: 1,
+                         focusedTransient: false, sameApp: true), .raise)
+    }
+
+    func testThePopupItselfIsStillNonStandard() {
+        XCTAssertEqual(d(hover: 51272, focused: 51272, standard: false,
+                         focusedTransient: true, sameApp: true), .nonStandard)
     }
 }
 

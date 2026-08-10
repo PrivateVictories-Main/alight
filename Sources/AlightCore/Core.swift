@@ -64,6 +64,7 @@ public enum HoverDecision: String, Equatable {
     case dragging     // mouse button down -- never switch mid-drag
     case typing       // keystroke within the last second -- hands off
     case nonStandard  // menus, popovers, tooltips, sheets -- never raised
+    case popupOpen    // a transient window holds this app's focus -- hands off its siblings
     case ignoredApp   // app the user excluded from hover-raise
     case suppressed   // window under pointer at last non-hover focus change
     case sameWindow   // already focused -- nothing to do
@@ -83,7 +84,9 @@ public func decideHoverRaise(
     isStandardWindow: Bool,
     isIgnoredApp: Bool,
     buttonDown: Bool,
-    typingRecently: Bool
+    typingRecently: Bool,
+    focusedIsTransient: Bool = false,
+    sameAppAsFocused: Bool = false
 ) -> HoverDecision {
     if !enabled { return .off }
     if buttonDown { return .dragging }
@@ -92,6 +95,14 @@ public func decideHoverRaise(
     if !isStandardWindow { return .nonStandard }
     if isIgnoredApp { return .ignoredApp }
     if let f = focusedWindowID, f == hover { return .sameWindow }
+    // A transient window (extension bubble, dropdown, dialog) holds this
+    // app's focus. Raising a sibling window steals key status and the app
+    // dismisses the popup -- so a pointer crossing the parent on its way
+    // INTO the popup would kill it. Hands off until the popup closes; this
+    // is pure live state (no arming, no timers), so the instant focus
+    // returns to a standard window, normal raising resumes. Other apps'
+    // windows still raise: moving to another app is leaving the popup.
+    if focusedIsTransient && sameAppAsFocused { return .popupOpen }
     if let s = suppressedWindowID, s == hover { return .suppressed }
     return .raise
 }
